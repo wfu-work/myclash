@@ -1,0 +1,42 @@
+# Build & packaging outputs
+/build/
+/dist/
+/output/
+/myclash
+*.app/
+*.zip
+*.dmg
+*.exe
+*.test
+*.out
+coverage.txt
+
+# Bundled & runtime binary / Geo caches
+/internal/client/*.gz
+/internal/client/bin/
+/internal/client/geo/
+*.mmdb
+*.metadb
+*.dat
+
+# Local user configs, secrets & runtime state
+*.local.yaml
+*.local.yml
+profiles.bin
+restore.json
+window-state.json
+.env
+.env.*
+
+# OS, IDE & AI assistant scratch files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.idea/
+.vscode/
+*.swp
+*.swo
+.superpowers/
+/docs/superpowers/
+/.impeccable.md

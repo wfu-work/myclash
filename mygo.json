@@ -1,0 +1,10 @@
+{
+  "name": "myclash",
+  "slug": "myclash",
+  "identifier": "dev.myclash.desktop",
+  "version": "0.1.0",
+  "icon": "assets/AppIcon.png",
+  "main": "./cmd/myclash",
+  "out": "build",
+  "macos": {"icon":"assets/AppIcon.icns","minimumSystemVersion":"13.0"}
+}
