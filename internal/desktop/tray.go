@@ -310,7 +310,7 @@ func (a *App) quickView(c *ui.Context, show func(int), quit func()) {
 			ui.Box(c).Height(1).Shrink(0).BorderWidth(hairline, 0, 0, 0).BorderColor(ts.cardBorder)
 
 			// Active Node Selector Button
-			grp := f.groupView()
+			grp := f.routeGroup()
 			n := current(grp)
 			nodeBtn := ui.ButtonBase(c.Key("quick-node")).Height(34).Radius(8).Padding(0, 6).Gap(8).AlignItems(ui.Center).Label("快速选择节点").Cursor(ui.CursorPointer)
 			if nodeBtn.Hovered() {
@@ -373,7 +373,7 @@ func (a *App) quickView(c *ui.Context, show func(int), quit func()) {
 
 		// 4. Navigation Menu & Appearance/Quit Footer Card
 		trayCard("tray-menu").Padding(5).Gap(1).Children(func() {
-			grp := f.groupView()
+			grp := f.routeGroup()
 			prof := s.ActiveProfile()
 			menuRow := func(id, title string, ic *ui.SVG, meta string, keycap bool, fn func()) {
 				b := ui.ButtonBase(c.Key(id)).Height(32).Radius(8).Padding(0, 9).Gap(9).AlignItems(ui.Center).Justify(ui.Start).Label(title).Cursor(ui.CursorPointer)

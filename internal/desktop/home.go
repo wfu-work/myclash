@@ -44,10 +44,20 @@ func scopeHelp(scope string, port int) string {
 	}
 }
 func (f *frame) groupView() client.Group {
-	target := f.group
-	if f.s.Mode == "global" && f.Page != 1 {
-		target = "GLOBAL"
+	if f.Page == 1 {
+		return f.findGroup(f.group)
 	}
+	return f.routeGroup()
+}
+
+func (f *frame) routeGroup() client.Group {
+	if f.s.Mode == "global" {
+		return f.findGroup("GLOBAL")
+	}
+	return f.findGroup(f.group)
+}
+
+func (f *frame) findGroup(target string) client.Group {
 	for _, g := range f.s.Groups {
 		if g.Name == target {
 			return g

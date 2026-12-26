@@ -15,6 +15,22 @@ import (
 	"myclash/internal/client"
 )
 
+func TestTrayGlobalRouteWhileBrowsingOtherGroup(t *testing.T) {
+	s, a := startUI()
+	s.Active, s.Mode = "p", "global"
+	s.Groups = []client.Group{
+		{Name: "GLOBAL", Kind: "Selector", Now: "全局出口"},
+		{Name: "浏览组", Kind: "Selector", Now: "其他节点"},
+	}
+	a.Page, a.group = 1, "浏览组"
+	view := ui.NewTester(func(c *ui.Context) {
+		a.quickView(c, func(int) {}, func() {})
+	}, trayWidth, trayHeight)
+	if !view.HasText("全局出口") || view.HasText("其他节点") || a.group != "浏览组" {
+		t.Fatal(view.Texts())
+	}
+}
+
 func TestTrayQuickViewThemesAndActions(t *testing.T) {
 	s, a := startUI()
 	s.Theme = "light"

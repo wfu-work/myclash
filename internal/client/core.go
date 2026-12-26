@@ -251,21 +251,46 @@ func validate(ctx context.Context, path, dir string, a *account) error {
 	return nil
 }
 
+// Mihomo needs both protocols on the mixed port. Keep the TCP listener
+// reserved while picking a distinct controller port. Port 0 is for testing
+// without a connection and can be retried if only UDP is already in use.
+func corePorts(port int) (int, string, error) {
+	for range 8 {
+		tcp, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(port))
+		if err != nil {
+			if port == 0 {
+				break
+			}
+			return 0, "", fmt.Errorf("TCP 端口 %d 不可用，请在设置中更换", port)
+		}
+		udp, err := net.ListenPacket("udp4", tcp.Addr().String())
+		if err != nil {
+			tcp.Close()
+			if port == 0 {
+				continue
+			}
+			return 0, "", fmt.Errorf("UDP 端口 %d 不可用，请在设置中更换", port)
+		}
+		defer tcp.Close()
+		defer udp.Close()
+		ctrl, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			return 0, "", errors.New("无法分配本地控制端口")
+		}
+		defer ctrl.Close()
+		return tcp.Addr().(*net.TCPAddr).Port, ctrl.Addr().String(), nil
+	}
+	return 0, "", errors.New("无法分配临时测速端口")
+}
+
 func startCore(parent context.Context, path, dir string, a account, s Settings, iface string, ownTun bool) (*core, error) {
-	mixed := "127.0.0.1:" + strconv.Itoa(s.Port)
-	port, e := net.Listen("tcp4", mixed)
+	port, addr, e := corePorts(s.Port)
 	if e != nil {
-		return nil, fmt.Errorf("端口 %d 不可用，请在设置中更换", s.Port)
+		return nil, e
 	}
-	ctrl, e := net.Listen("tcp4", "127.0.0.1:0")
-	port.Close()
-	if e != nil {
-		return nil, errors.New("无法分配本地控制端口")
-	}
-	addr := ctrl.Addr().String()
-	ctrl.Close()
+	mixed := "127.0.0.1:" + strconv.Itoa(port)
 	c := &core{primary: a.Primary, addr: "http://" + addr, secret: token(32), done: make(chan struct{}), http: &http.Client{Timeout: 7 * time.Second, Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 4}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	b, _, e := config(a, s.Mode, s.Port, addr, c.secret, iface, ownTun)
+	b, _, e := config(a, s.Mode, port, addr, c.secret, iface, ownTun)
 	if e != nil {
 		return nil, e
 	}
@@ -291,7 +316,7 @@ func startCore(parent context.Context, path, dir string, a account, s Settings, 
 		var conf struct {
 			Mixed int `json:"mixed-port"`
 		}
-		if c.request(ctx, "GET", "/configs", nil, &conf) != nil || conf.Mixed != s.Port {
+		if c.request(ctx, "GET", "/configs", nil, &conf) != nil || conf.Mixed != port {
 			continue
 		}
 		conn, e := net.DialTimeout("tcp", mixed, time.Second)
@@ -376,27 +401,6 @@ func (c *core) groups(ctx context.Context, mode string) ([]Group, error) {
 	if e := c.request(ctx, "GET", "/proxies", nil, &out); e != nil {
 		return nil, e
 	}
-	resolveDelay := func(name string) int {
-		cur := name
-		for range 5 {
-			p, ok := out.Proxies[cur]
-			if !ok {
-				return 0
-			}
-			if n := len(p.History); n > 0 {
-				d := p.History[n-1].Delay
-				if d == 0 {
-					return -1
-				}
-				return d
-			}
-			if p.Now == "" || p.Now == cur {
-				return 0
-			}
-			cur = p.Now
-		}
-		return 0
-	}
 	groups := []Group{}
 	for name, p := range out.Proxies {
 		if len(p.All) == 0 {
@@ -405,7 +409,14 @@ func (c *core) groups(ctx context.Context, mode string) ([]Group, error) {
 		g := Group{Name: name, Kind: p.Type, Now: p.Now}
 		for _, item := range p.All {
 			child := out.Proxies[item]
-			g.Nodes = append(g.Nodes, Node{item, child.Type, resolveDelay(item)})
+			delay := 0
+			if n := len(child.History); n > 0 {
+				delay = child.History[n-1].Delay
+				if delay == 0 {
+					delay = -1
+				}
+			}
+			g.Nodes = append(g.Nodes, Node{item, child.Type, delay})
 		}
 		groups = append(groups, g)
 	}
@@ -431,7 +442,7 @@ func (c *core) groups(ctx context.Context, mode string) ([]Group, error) {
 		}
 		return a.Name < b.Name
 	})
-	return groups, nil
+	return deriveSubGroupDelays(groups), nil
 }
 
 func (c *core) choose(ctx context.Context, group, node string) error {
@@ -462,13 +473,16 @@ func (c *core) testGroupAt(ctx context.Context, group, target string) (int, erro
 	if err != nil || len(delays) == 0 {
 		return -1, errors.New("节点测速失败，请检查网络或更换节点")
 	}
-	if groups, gErr := c.groups(ctx, "rule"); gErr == nil {
-		for _, g := range groups {
-			if g.Name == group && g.Now != "" {
-				if d := delays[g.Now]; d > 0 {
-					return d, nil
-				}
+	groups, err := c.groups(ctx, "rule")
+	if err != nil {
+		return -1, err
+	}
+	for _, g := range groups {
+		if g.Name == group && g.Now != "" {
+			if d := delays[g.Now]; d > 0 {
+				return d, nil
 			}
+			return -1, errors.New("当前选中节点测速失败，请检查网络或更换节点")
 		}
 	}
 	best := 0

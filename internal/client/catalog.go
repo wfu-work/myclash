@@ -67,6 +67,7 @@ func (a *account) indexNodes() {
 		}
 	}
 	if len(conf.Groups) == 0 {
+		kind["myclash"] = "策略组"
 		add("myclash", "Selector", all)
 	}
 	for _, g := range conf.Groups {
@@ -83,8 +84,14 @@ func (a *account) indexNodes() {
 		}
 		add(g.Name, typ, names)
 	}
-	if len(all) > 0 {
-		add("GLOBAL", "Selector", append(slices.Clone(all), "DIRECT"))
+	// Mihomo's GLOBAL selector also accepts other groups as exits. Keep
+	// saved group selections visible when the core is stopped.
+	if len(all) > 0 && kind["GLOBAL"] == "" {
+		names := slices.Clone(all)
+		for _, group := range a.catalog {
+			names = append(names, group.Name)
+		}
+		add("GLOBAL", "Selector", append(names, "DIRECT", "REJECT"))
 	}
 }
 
@@ -110,6 +117,40 @@ func (a account) offline(mode string) []Group {
 func containsNode(g Group, name string) bool {
 	return slices.ContainsFunc(g.Nodes, func(n Node) bool { return n.Name == name })
 }
+
+// Both live and temporary cores must use the same saved selector choices.
+func (c *core) applySelections(ctx context.Context, acc account, mode string) ([]Group, error) {
+	groups, e := c.groups(ctx, mode)
+	if e != nil {
+		return nil, e
+	}
+	changed := false
+	for _, g := range groups {
+		name := acc.Choices[g.Name]
+		if name != "" && !containsNode(g, name) {
+			name = ""
+		}
+		if name == "" && g.Name == "GLOBAL" && g.Now == "DIRECT" {
+			for _, n := range g.Nodes {
+				if !builtinNode(n.Name) {
+					name = n.Name
+					break
+				}
+			}
+		}
+		if name != "" && name != g.Now && g.Kind == "Selector" {
+			changed = true
+			if e = c.choose(ctx, g.Name, name); e != nil {
+				return nil, e
+			}
+		}
+	}
+	if changed {
+		return c.groups(ctx, mode)
+	}
+	return groups, nil
+}
+
 func (s *Service) nodeAction(ctx context.Context, a Action, d database) (string, error) {
 	idx := s.index(d.Active)
 	if idx < 0 {

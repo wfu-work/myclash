@@ -131,6 +131,30 @@ func TestRestoreRetry(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestRestoreRetryDisabledProxy(t *testing.T) {
+	h := hostFixture()
+	old := h.settings["securewebproxy"]
+	dir := t.TempDir()
+	p := New(dir)
+	p.run = h.cmd
+	if err := p.Enable(7890); err != nil {
+		t.Fatal(err)
+	}
+	// networksetup enables the previous address when writing it back.
+	// Simulate a failure between that write and switching it off.
+	h.fail = "-setsecurewebproxystate"
+	if err := p.Restore(); err == nil || !p.Pending() {
+		t.Fatal("failed to retain the backup")
+	}
+	h.fail = ""
+	p = New(dir)
+	p.run = h.cmd
+	if err := p.Restore(); err != nil || p.Pending() || h.settings["securewebproxy"] != old {
+		t.Fatalf("retry left a previously disabled HTTPS proxy enabled: %+v, %v", h.settings, err)
+	}
+}
+
 func TestRelay(t *testing.T) {
 	if !TunnelSupported() {
 		t.Skip()

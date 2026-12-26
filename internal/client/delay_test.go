@@ -90,11 +90,50 @@ func TestSubGroupDelayResolutionAndTest(t *testing.T) {
 		t.Fatalf("expected URLTest subgroup to resolve Now delay 188, got %d", autoDelay)
 	}
 
-	s := Service{core: c, proxy: network.New(t.TempDir())}
+	s := Service{core: c, proxy: network.New(t.TempDir()), disk: store{dir: t.TempDir()}}
 	s.state.Groups = groups
+	// An explicit group test still uses Mihomo's group delay endpoint.
+	if _, err := s.act(t.Context(), Action{Op: "test", Value: "自动测速"}); err != nil || groupCalls.Load() != 2 {
+		t.Fatalf("explicit group test: %v, group calls %d", err, groupCalls.Load())
+	}
 	msg, err := s.batch(t.Context(), "主组")
 	if err != nil || !strings.Contains(msg, "1 / 1") || groupCalls.Load() < 2 || len(s.View().Testing) != 0 {
 		t.Fatalf("unexpected batch subgroup behavior: msg=%q err=%v groupCalls=%d", msg, err, groupCalls.Load())
+	}
+	if groupCalls.Load() != 2 || s.state.Groups[0].Nodes[0].Delay != 166 {
+		t.Fatalf("batch repeated hk through the subgroup: %d calls, %+v", groupCalls.Load(), s.state.Groups)
+	}
+}
+
+func TestBatchOverlappingGroups(t *testing.T) {
+	var calls, running atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/proxies" {
+			http.Error(w, "history unavailable", 503)
+			return
+		}
+		calls.Add(1)
+		if running.Add(1) > 6 {
+			t.Error("too many concurrent probes")
+		}
+		defer running.Add(-1)
+		time.Sleep(10 * time.Millisecond)
+		fmt.Fprint(w, `{"delay":28}`)
+	}))
+	defer srv.Close()
+	s := Service{core: &core{addr: srv.URL, http: srv.Client(), done: make(chan struct{})}, proxy: network.New(t.TempDir())}
+	var nodes []Node
+	for i := range 12 {
+		nodes = append(nodes, Node{Name: fmt.Sprintf("node-%d", i)})
+	}
+	s.state.Groups = []Group{
+		{Name: "main", Nodes: []Node{{Name: "A"}, {Name: "B"}, nodes[0], {Name: "DIRECT"}}},
+		{Name: "A", Kind: "URLTest", Nodes: nodes[:9]},
+		{Name: "B", Kind: "Selector", Now: "node-11", Nodes: nodes[5:]},
+	}
+	msg, err := s.batch(t.Context(), "main")
+	if err != nil || !strings.Contains(msg, "12 / 12") || calls.Load() != 12 || len(s.View().Testing) != 0 {
+		t.Fatalf("expected one probe per unique node, got %q, %d calls, %v", msg, calls.Load(), err)
 	}
 }
 
@@ -128,6 +167,52 @@ func TestCancelPreservesExistingDelays(t *testing.T) {
 	g := s.state.Groups[0]
 	if g.Nodes[0].Delay != 85 || g.Nodes[1].Delay != 0 || s.delays["prev_ok"] != 85 || s.delays["untested"] != 0 {
 		t.Fatalf("cancelled speed test overwrote existing delays: nodes=%+v delays=%+v", g.Nodes, s.delays)
+	}
+}
+
+func TestSelectorDelayFollowsSelection(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/group/route/delay":
+			fmt.Fprint(w, `{"other":21}`)
+		case "/proxies":
+			fmt.Fprint(w, `{"proxies":{
+				"main":{"type":"Selector","now":"route","all":["route"]},
+				"route":{"type":"Selector","now":"chosen","all":["other","chosen"],"history":[{"delay":21}]},
+				"other":{"type":"Http","history":[{"delay":21}]},
+				"chosen":{"type":"Http","history":[]}
+			}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &core{addr: srv.URL, http: srv.Client(), primary: "main"}
+	if d, err := c.testGroup(t.Context(), "route"); err == nil || d >= 0 {
+		t.Errorf("reported an unselected node as available: %d, %v", d, err)
+	}
+	groups, err := c.groups(t.Context(), "rule")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := groups[0].Nodes[0].Delay; d != 0 {
+		t.Errorf("replayed stale delay after selection changed: %d", d)
+	}
+}
+
+func TestNestedGroupDelays(t *testing.T) {
+	groups := []Group{{Name: "root", Nodes: []Node{{Name: "g0", Delay: 100}}}}
+	for i := range 7 {
+		child := fmt.Sprintf("g%d", i+1)
+		groups = append(groups, Group{Name: fmt.Sprintf("g%d", i), Kind: "Selector", Now: child, Nodes: []Node{{Name: child}}})
+	}
+	groups = append(groups, Group{Name: "g7", Kind: "URLTest", Now: "selected", Nodes: []Node{{Name: "fast", Delay: 15}, {Name: "selected", Delay: 32}}})
+	if got := deriveSubGroupDelays(groups)[0].Nodes[0].Delay; got != 32 || groups[0].Nodes[0].Delay != 100 {
+		t.Fatalf("expected selected delay through nested groups without mutating original, got %d", got)
+	}
+	groups[1].Nodes[0].Name, groups[1].Now = "g0", "g0"
+	if got := deriveSubGroupDelays(groups)[0].Nodes[0].Delay; got != 0 {
+		t.Fatalf("cycle should be unmeasured, got %d", got)
 	}
 }
 

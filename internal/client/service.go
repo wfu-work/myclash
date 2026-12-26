@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -330,7 +329,8 @@ func (s *Service) save(d database) error {
 	return nil
 }
 func (s *Service) act(ctx context.Context, a Action) (string, error) {
-	if bundledCore != nil && (a.Op == "connect" || a.Op == "file" || a.Op == "import" || a.Op == "refresh" || a.Op == "test" || a.Op == "batch") {
+	needsTestCore := s.core == nil && (a.Op == "test" || a.Op == "batch")
+	if bundledCore != nil && (a.Op == "connect" || a.Op == "file" || a.Op == "import" || a.Op == "refresh" || needsTestCore) {
 		path, e := bundledCore(s.disk.dir)
 		if e != nil {
 			return "", errors.New("内核解压或校验失败，请检查安装包和磁盘权限")
@@ -611,30 +611,7 @@ func (s *Service) connect(ctx context.Context) (string, error) {
 			s.disconnect()
 		}
 	}()
-	groups, e := c.groups(ctx, s.db.Mode)
-	if e != nil {
-		return "", e
-	}
-	for _, g := range groups {
-		name := acc.Choices[g.Name]
-		if name != "" && !containsNode(g, name) {
-			name = ""
-		}
-		if name == "" && g.Name == "GLOBAL" && g.Now == "DIRECT" {
-			for _, n := range g.Nodes {
-				if n.Name != "DIRECT" && n.Name != "REJECT" && n.Name != "PASS" && n.Name != "COMPATIBLE" {
-					name = n.Name
-					break
-				}
-			}
-		}
-		if name != "" && g.Kind == "Selector" && slices.ContainsFunc(g.Nodes, func(n Node) bool { return n.Name == name }) {
-			if e = c.choose(ctx, g.Name, name); e != nil {
-				return "", e
-			}
-		}
-	}
-	groups, e = c.groups(ctx, s.db.Mode)
+	groups, e := c.applySelections(ctx, acc, s.db.Mode)
 	if e != nil {
 		return "", e
 	}
@@ -679,21 +656,15 @@ func (s *Service) withTestCore(ctx context.Context, fn func(*core, []Group) (str
 		return "", errors.New("请先导入订阅")
 	}
 	acc := s.db.Accounts[idx]
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		return "", errors.New("无法分配临时测速端口")
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
 	tmpCfg := s.db.Settings
 	tmpCfg.Scope = "local"
-	tmpCfg.Port = port
+	tmpCfg.Port = 0
 	c, e := startCore(ctx, s.path, s.dir(acc.ID), acc, tmpCfg, network.BypassAdapter(), false)
 	if e != nil {
 		return "", e
 	}
 	defer c.stop()
-	groups, e := c.groups(ctx, s.db.Mode)
+	groups, e := c.applySelections(ctx, acc, s.db.Mode)
 	if e != nil {
 		return "", e
 	}

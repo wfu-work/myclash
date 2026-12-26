@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -210,8 +211,14 @@ rules: ["MATCH,线路"]
 	wait(func(v Snapshot) bool { return v.Download > 0 })
 	s.Dispatch(Action{Op: "mode", Value: "global"})
 	wait(func(v Snapshot) bool { return v.Mode == "global" })
+	s.Dispatch(Action{Op: "choose", Value: "GLOBAL", Text: "线路"})
+	wait(func(v Snapshot) bool { return v.Groups[0].Now == "线路" })
+	probe("two")
 	s.Dispatch(Action{Op: "stop"})
-	wait(func(v Snapshot) bool { return !v.Online() })
+	v = wait(func(v Snapshot) bool { return !v.Online() })
+	if v.Groups[0].Name != "GLOBAL" || v.Groups[0].Now != "线路" {
+		t.Errorf("offline preview lost chosen group: %+v", v.Groups[0])
+	}
 	s.Dispatch(Action{Op: "mode", Value: "rule"})
 	wait(func(v Snapshot) bool { return v.Mode == "rule" })
 	s.Dispatch(Action{Op: "connect"})
@@ -225,6 +232,51 @@ rules: ["MATCH,线路"]
 	v = wait(func(v Snapshot) bool { return v.Problem != "" })
 	if v.Active != old {
 		t.Fatal("failed refresh replaced active profile")
+	}
+}
+
+func TestOfflineSpeedTestUsesSavedSelection(t *testing.T) {
+	path := os.Getenv("MYCLASH_TEST_CORE")
+	if path == "" {
+		t.Skip("set MYCLASH_TEST_CORE")
+	}
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(15 * time.Millisecond)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer target.Close()
+	a := account{
+		Profile: Profile{ID: "saved"},
+		Choices: map[string]string{"线路": "REJECT"},
+		Data: []byte(`proxies:
+  - {name: loop, type: http, server: 127.0.0.1, port: 8081}
+proxy-groups:
+  - {name: 线路, type: select, proxies: [DIRECT, REJECT]}
+`),
+	}
+	s := Service{
+		path: path, disk: store{dir: t.TempDir()},
+		db: database{Settings: Settings{Active: a.ID, Mode: "rule"}, Accounts: []account{a}},
+	}
+	_, err := s.withTestCore(t.Context(), func(c *core, groups []Group) (string, error) {
+		if groups[0].Name != "线路" || groups[0].Now != "REJECT" {
+			t.Errorf("temporary core has wrong selection: %+v", groups)
+		}
+		if d, err := c.testGroupAt(t.Context(), "线路", target.URL); d >= 0 || err == nil {
+			t.Errorf("REJECT masked by healthy DIRECT: %d, %v", d, err)
+		}
+		if err := c.choose(t.Context(), "线路", "DIRECT"); err != nil {
+			t.Fatal(err)
+		}
+		if d, err := c.testGroupAt(t.Context(), "线路", target.URL); d <= 0 || err != nil {
+			t.Errorf("DIRECT probe failed: %d, %v", d, err)
+		} else {
+			t.Logf("selected DIRECT probe: %d ms", d)
+		}
+		return "", nil
+	})
+	if err != nil || s.core != nil || s.state.Online() {
+		t.Fatal("temporary test session", err)
 	}
 }
 
@@ -246,6 +298,21 @@ func TestWorkerDisconnectAndBusyPort(t *testing.T) {
 		t.Fatal("missed occupied port")
 	}
 	l.Close()
+	// A TCP-only handshake cannot prove that the mixed listener can relay UDP.
+	udp, err := net.ListenPacket("udp4", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	got, err := startCore(ctx, path, dir, a, cfg, "", false)
+	cancel()
+	udp.Close()
+	if got != nil {
+		got.stop()
+	}
+	if err == nil || !strings.Contains(err.Error(), "UDP") {
+		t.Errorf("occupied UDP port was not diagnosed: %v", err)
+	}
 	c, e := startCore(t.Context(), path, dir, a, cfg, "", false)
 	if e != nil {
 		t.Fatal(e)

@@ -36,6 +36,7 @@ type entry struct {
 type backup struct {
 	Service, Port string
 	Old           map[string]entry
+	Disabling     map[string]bool `json:",omitempty"`
 }
 type Proxy struct {
 	path string
@@ -125,7 +126,7 @@ func (p *Proxy) Enable(port int) error {
 			return errors.New("当前网络已启用自动代理，请改用本地代理")
 		}
 	}
-	b := backup{svc, strconv.Itoa(port), map[string]entry{}}
+	b := backup{Service: svc, Port: strconv.Itoa(port), Old: map[string]entry{}}
 	for _, k := range kinds {
 		val, e := p.read(svc, k)
 		if e != nil {
@@ -136,8 +137,7 @@ func (p *Proxy) Enable(port int) error {
 		}
 		b.Old[k] = val
 	}
-	raw, _ := json.Marshal(b)
-	if e = saveBackup(p.path, raw); e != nil {
+	if e = saveBackup(p.path, b, false); e != nil {
 		return errors.New("无法备份系统代理，未修改设置")
 	}
 	for _, k := range kinds {
@@ -156,7 +156,7 @@ func (p *Proxy) Enable(port int) error {
 	return nil
 }
 
-// Restore only entries still pointing at us. Deliberate user changes win.
+// Restore only our entries or the exact intermediate state recorded below.
 func (p *Proxy) Restore() error {
 	raw, e := os.ReadFile(p.path)
 	if os.IsNotExist(e) {
@@ -166,13 +166,31 @@ func (p *Proxy) Restore() error {
 	if e != nil || json.Unmarshal(raw, &b) != nil || len(b.Old) != len(kinds) {
 		return errors.New("系统代理备份损坏，请检查网络设置")
 	}
+	for _, k := range kinds {
+		if _, ok := b.Old[k]; !ok {
+			return errors.New("系统代理备份损坏，请检查网络设置")
+		}
+	}
+	if b.Disabling == nil {
+		b.Disabling = make(map[string]bool)
+	}
 	var failed []string
 	for _, k := range kinds {
 		cur, e := p.read(b.Service, k)
 		old := b.Old[k]
-		if e == nil && cur.Server == "127.0.0.1" && cur.Port == b.Port && cur.Enabled {
-			if old.Server != "" && old.Port != "" && old.Port != "0" {
-				_, e = p.run(setup, "-set"+k, b.Service, old.Server, old.Port)
+		ours := cur == (entry{"127.0.0.1", b.Port, true})
+		resume := b.Disabling[k] && !old.Enabled && cur == (entry{old.Server, old.Port, true})
+		if e == nil && (ours || resume) {
+			if !resume && old.Server != "" && old.Port != "" && old.Port != "0" {
+				// Setting the old address also switches it on. Persist that
+				// intermediate state before the write, even across restarts.
+				if !old.Enabled {
+					b.Disabling[k] = true
+					e = saveBackup(p.path, b, true)
+				}
+				if e == nil {
+					_, e = p.run(setup, "-set"+k, b.Service, old.Server, old.Port)
+				}
 			}
 			if e == nil && !old.Enabled {
 				_, e = p.run(setup, "-set"+k+"state", b.Service, "off")
@@ -187,6 +205,11 @@ func (p *Proxy) Restore() error {
 		}
 		if e != nil {
 			failed = append(failed, k)
+		} else if b.Disabling[k] {
+			delete(b.Disabling, k)
+			if saveBackup(p.path, b, true) != nil {
+				failed = append(failed, k)
+			}
 		}
 	}
 	if len(failed) > 0 {
@@ -196,20 +219,29 @@ func (p *Proxy) Restore() error {
 }
 
 // Fully persist the original settings before writing the first system entry.
-func saveBackup(path string, raw []byte) error {
-	f, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+func saveBackup(path string, b backup, update bool) error {
+	var f *os.File
+	var e error
+	if update {
+		f, e = os.CreateTemp(filepath.Dir(path), ".restore-*")
+	} else {
+		f, e = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	}
 	if e != nil {
 		return e
 	}
-	_, e = f.Write(raw)
+	e = json.NewEncoder(f).Encode(b)
 	if e == nil {
 		e = f.Sync()
 	}
 	if closeErr := f.Close(); e == nil {
 		e = closeErr
 	}
+	if e == nil && update {
+		e = os.Rename(f.Name(), path)
+	}
 	if e != nil {
-		os.Remove(path)
+		os.Remove(f.Name())
 	}
 	return e
 }
