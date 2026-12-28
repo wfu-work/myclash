@@ -451,8 +451,12 @@ func (c *core) choose(ctx context.Context, group, node string) error {
 func (c *core) mode(ctx context.Context, m string) error {
 	return c.request(ctx, "PATCH", "/configs", map[string]string{"mode": m}, nil)
 }
+
+// Match Clash Verge's default target for manual node and group probes.
+const defaultDelayURL = "http://cp.cloudflare.com/generate_204"
+
 func (c *core) test(ctx context.Context, node string) (int, error) {
-	return c.testAt(ctx, node, "https://www.gstatic.com/generate_204")
+	return c.testAt(ctx, node, defaultDelayURL)
 }
 func (c *core) testAt(ctx context.Context, node, target string) (int, error) {
 	var result struct{ Delay int }
@@ -464,7 +468,7 @@ func (c *core) testAt(ctx context.Context, node, target string) (int, error) {
 	return result.Delay, nil
 }
 func (c *core) testGroup(ctx context.Context, group string) (int, error) {
-	return c.testGroupAt(ctx, group, "https://www.gstatic.com/generate_204")
+	return c.testGroupAt(ctx, group, defaultDelayURL)
 }
 func (c *core) testGroupAt(ctx context.Context, group, target string) (int, error) {
 	var delays map[string]int

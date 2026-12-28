@@ -220,32 +220,22 @@ func (f *frame) nodeCard(g client.Group, n client.Node) {
 				}
 			}
 			ui.Spacer(c)
-			testingNode := s.Testing[n.Name]
-			delayBtn := ui.ButtonBase(c.Key("delay")).Height(24).Shrink(0).Gap(4).Padding(0, 8).Radius(6).Label("测速 " + n.Name).Cursor(ui.CursorPointer).Disabled(f.busy())
-			pillBorder, pillBg := p.border, p.field
-			if testingNode {
-				pillBorder, pillBg = p.blue.Alpha(.45), p.tint
-			} else if !f.busy() && delayBtn.Hovered() {
-				pillBorder, pillBg = p.blue.Alpha(.65), p.tint
-			}
-			tip := "点击测试延迟"
-			if testingNode {
-				tip = "正在测试此节点"
-			} else if n.Delay != 0 {
-				tip = "点击重新测速"
-			}
-			delayBtn.Border(hairline, pillBorder).Background(pillBg).Tooltip(tip).Children(func() {
-				switch {
-				case testingNode:
+			delayBtn := ui.ButtonBase(c.Key("delay")).Height(24).Shrink(0).Gap(4).Padding(0, 8).Label("测速 " + n.Name).Cursor(ui.CursorPointer).Disabled(f.busy())
+			switch {
+			case s.Testing[n.Name]:
+				delayBtn.Tooltip("正在测试此节点").Children(func() {
 					f.icon(speed, 13, p.blue)
 					f.text("测速中…", 11.5, 500, p.blue).Shrink(0)
-				case n.Delay == 0:
+				})
+			case n.Delay == 0:
+				delayBtn.Tooltip("点击测试延迟").Children(func() {
 					f.icon(speed, 13, p.sub)
 					f.text("测速", 11.5, 500, p.ink).Shrink(0)
-				default:
-					f.lat(n)
-				}
-			}).OnClick(func() { f.do("test", n.Name) })
+				})
+			default:
+				delayBtn.Tooltip("点击重新测速").Children(func() { f.lat(n) })
+			}
+			delayBtn.OnClick(func() { f.do("test", n.Name) })
 		})
 	}).OnClick(func() { f.choose(g, n) })
 }

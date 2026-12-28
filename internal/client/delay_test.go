@@ -51,6 +51,9 @@ func TestSubGroupDelayResolutionAndTest(t *testing.T) {
 	hkDelay := 0
 	var groupCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/delay") && r.URL.Query().Get("url") != "http://cp.cloudflare.com/generate_204" {
+			t.Errorf("unexpected delay target for %s: %q", r.URL.Path, r.URL.Query().Get("url"))
+		}
 		switch {
 		case r.URL.Path == "/proxies":
 			fmt.Fprintf(w, `{"proxies":{

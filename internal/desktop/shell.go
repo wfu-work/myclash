@@ -536,6 +536,10 @@ func makeFrame(c *ui.Context, a *App) *frame {
 	th.Surface = p.card
 	th.Border = p.border
 	th.Accent = p.blue
+	// Select and Combobox own their popup scroll views. Keep the invisible
+	// track within the popup border so it won't intercept option clicks.
+	th.Scrollbar = ui.Transparent
+	th.ScrollbarStyle.TrackWidth = hairline
 	th.FontSize = float32(s.FontSize)
 	c.SetTheme(th)
 	w, h := c.Size()
@@ -693,7 +697,7 @@ func (f *frame) shell() ui.Element {
 					f.settingsBody(topPad)
 					return
 				}
-				ui.Scroll(c.Key("body-"+strconv.Itoa(f.Page))).Grow(1).MinHeight(0).Padding(topPad, f.pad, f.pad, f.pad).Gap(f.gap).Children(func() {
+				ui.Scroll(c.Key("body-"+strconv.Itoa(f.Page))).Grow(1).MinHeight(0).Scrollbars(false).Padding(topPad, f.pad, f.pad, f.pad).Gap(f.gap).Children(func() {
 					switch f.Page {
 					case 0:
 						f.home()

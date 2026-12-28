@@ -142,7 +142,9 @@ func config(a account, mode string, port int, addr, secret, iface string, ownTun
 	out := object{
 		"mode": mode, "log-level": "warning", "allow-lan": false, "bind-address": "127.0.0.1",
 		"mixed-port": port, "external-controller": addr, "secret": secret,
-		"profile": object{"store-selected": false, "store-fake-ip": false},
+		// Measure the second request on a warm connection in both live and temporary cores.
+		"unified-delay": true,
+		"profile":       object{"store-selected": false, "store-fake-ip": false},
 	}
 	for _, k := range []string{"proxies", "proxy-groups", "rules", "sub-rules", "proxy-providers", "rule-providers", "hosts", "ipv6", "dns", "sniffer"} {
 		if v, ok := raw[k]; ok {

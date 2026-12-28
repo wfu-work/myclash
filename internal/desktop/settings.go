@@ -222,7 +222,7 @@ func (f *frame) settingsBody(topPad float32) {
 	if f.shortAppearance() {
 		gap = min(gap, 15)
 	}
-	ui.Scroll(c.Key("settings-body-"+strconv.Itoa(f.prefs.tab))).Grow(1).MinHeight(0).Padding(topPad, f.pad, 26, f.pad).Children(func() {
+	ui.Scroll(c.Key("settings-body-"+strconv.Itoa(f.prefs.tab))).Grow(1).MinHeight(0).Scrollbars(false).Padding(topPad, f.pad, 26, f.pad).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(760).AlignSelf(ui.Center).Shrink(0).Gap(gap).Children(func() {
 			tab.render(f)
 		})

@@ -236,7 +236,7 @@ func (f *frame) commands(panel ui.Element) {
 		f.dialogText(text)
 	} else {
 		rowH := f.density(43, 36)
-		ui.Scroll(c.Key("menu")).Height(min(f.h-245, 433, float32(len(options))*rowH+16)).Padding(8).Children(func() {
+		ui.Scroll(c.Key("menu")).Scrollbars(false).Height(min(f.h-245, 433, float32(len(options))*rowH+16)).Padding(8).Children(func() {
 			for i, v := range options {
 				b := ui.ButtonBase(c.Key("opt-"+strconv.Itoa(i))).Height(rowH).Shrink(0).Gap(10).Padding(0, 11).Radius(8).Justify(ui.Start).Label(v.title).Cursor(ui.CursorPointer)
 				if i == f.cursor || b.Hovered() {

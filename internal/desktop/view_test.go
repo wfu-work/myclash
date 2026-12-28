@@ -294,17 +294,19 @@ func TestNodeSpeedTestControls(t *testing.T) {
 	a.Page = 1
 	view := ui.NewTester(a.View, 1192, 778)
 
-	// Offline state: both one-click speed test and single-node pill must work without triggering choose.
+	// Both the initial test and a retest must work offline without selecting the node.
 	if !view.HasText("一键测速") || !view.HasText("立即连接") || !view.HasText("测速") {
 		t.Fatalf("missing speed test controls while offline: %v", view.Texts())
 	}
-	if err := view.Click("测速 节点乙"); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"节点甲", "节点乙"} {
+		if err := view.Click("测速 " + name); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.actions) != 1 || s.actions[0].Op != "test" || s.actions[0].Value != name {
+			t.Fatalf("expected a test for %s only, got %+v", name, s.actions)
+		}
+		s.actions = nil
 	}
-	if len(s.actions) != 1 || s.actions[0].Op != "test" || s.actions[0].Value != "节点乙" {
-		t.Fatalf("expected single-node test action only, got %+v", s.actions)
-	}
-	s.actions = nil
 
 	if err := view.Click("一键测速"); err != nil {
 		t.Fatal(err)

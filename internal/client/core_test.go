@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ func TestSanitize(t *testing.T) {
 	a := account{Data: []byte(`mixed-port: 80
 external-controller: 0.0.0.0:80
 allow-lan: true
+unified-delay: false
 secret: bad
 dns: {enable: true, listen: "0.0.0.0:53"}
 tun: {enable: true}
@@ -43,6 +45,9 @@ proxies: [{name: a, type: socks5, server: 127.0.0.1, port: 3333}]
 	yaml.Unmarshal(b, &m)
 	if strings.Contains(string(b), "0.0.0.0") || strings.Contains(string(b), "malicious") || m["secret"] != "good" || m["allow-lan"] != false || m["tun"] != nil || m["mixed-port"] != 8888 {
 		t.Fatal(string(b))
+	}
+	if m["unified-delay"] != true {
+		t.Error("subscription disabled unified delay")
 	}
 	for _, bad := range []string{"plain text", "proxies: []", "proxy-providers: {p: {type: file, path: /etc/hosts}}"} {
 		if _, _, err := config(account{Data: []byte(bad)}, "rule", 1, "", "", "", false); err == nil {
@@ -322,17 +327,27 @@ func TestWorkerDisconnectAndBusyPort(t *testing.T) {
 	if e != nil || len(groups) == 0 || groups[0].Name != "myclash" || groups[0].Now != "loop" {
 		t.Fatal(groups, e)
 	}
-	// Exercise the real delay endpoint using only the loopback network.
+	// A slow first response must not count toward the second request's delay.
+	const warmup = 150 * time.Millisecond
+	var probes atomic.Int32
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if probes.Add(1) == 1 {
+			time.Sleep(warmup)
+		}
 		time.Sleep(15 * time.Millisecond)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer target.Close()
-	if delay, err := c.testAt(t.Context(), "DIRECT", target.URL+"/generate_204"); err != nil || delay <= 0 {
+	start := time.Now()
+	delay, err := c.testAt(t.Context(), "DIRECT", target.URL+"/generate_204")
+	elapsed := time.Since(start)
+	if err != nil || delay <= 0 {
 		t.Fatal("local core delay probe", delay, err)
-	} else {
-		t.Logf("Mihomo local HTTP 204 probe: %d ms", delay)
 	}
+	if probes.Load() != 2 || elapsed-time.Duration(delay)*time.Millisecond < warmup {
+		t.Fatalf("expected unified delay, got %d requests, %d ms reported in %v", probes.Load(), delay, elapsed)
+	}
+	t.Logf("Mihomo local HTTP 204 probe: %d ms reported in %v", delay, elapsed)
 	// EOF with no Q is exactly what the worker observes when the UI dies.
 	c.pipe.Close()
 	select {
