@@ -1,4 +1,4 @@
-.PHONY: build run core app test verify integration screenshots icons
+.PHONY: build run core app windows test verify integration screenshots icons
 export CGO_ENABLED=0
 build:
 	go build -o build/myclash ./cmd/myclash
@@ -8,6 +8,8 @@ run: core build
 	./build/myclash
 app:
 	./scripts/package.sh
+windows:
+	./scripts/package-windows.sh
 test:
 	go test ./...
 verify: test

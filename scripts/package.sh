@@ -23,6 +23,6 @@ cp build/myclash-standalone "$app/Contents/MacOS/myclash"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict --verbose "$app"
-ditto -c -k --keepParent "$app" "build/myclash-0.1.0-darwin-$arch.zip"
-ls -lh "build/myclash-0.1.0-darwin-$arch.zip" build/myclash-standalone
-shasum -a 256 "build/myclash-0.1.0-darwin-$arch.zip" build/myclash-standalone >build/SHA256SUMS
+ditto -c -k --keepParent "$app" "build/myclash-0.1.2-darwin-$arch.zip"
+ls -lh "build/myclash-0.1.2-darwin-$arch.zip" build/myclash-standalone
+shasum -a 256 "build/myclash-0.1.2-darwin-$arch.zip" build/myclash-standalone >build/SHA256SUMS

@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const Version = "0.1.0"
+const Version = "0.1.2"
 
 func (f *frame) restoreSettings() {
 	f.settingGroup("系统代理恢复", func() {

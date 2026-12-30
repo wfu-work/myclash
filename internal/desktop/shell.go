@@ -379,7 +379,7 @@ func (f *frame) sidebarFooter(width float32, compact bool) {
 	p, c, s := f.p, f.c, f.s
 	status, dotCol, statusCol := "未连接", p.muted, p.sub
 	switch {
-	case s.Busy == "正在连接" || s.Busy == "正在切换并重新连接":
+	case s.Busy == "正在连接" || s.Busy == "正在切换并重新连接" || s.Busy == client.WaitingForTunnel:
 		status, dotCol, statusCol = "连接中…", p.blue, p.ink
 	case s.Busy == "正在断开":
 		status, dotCol, statusCol = "断开中…", p.amber, p.ink
@@ -741,7 +741,7 @@ func (f *frame) banner() {
 			f.icon(infoIcon, 16, col)
 			f.text(msg, 13, 500, col).MinWidth(0).Tooltip(msg)
 			if s.Busy != "" {
-				if strings.Contains(s.Busy, "校验") || s.Busy == "正在连接" || strings.HasPrefix(s.Busy, "正在更新订阅") || strings.HasPrefix(s.Busy, "正在测速") {
+				if strings.Contains(s.Busy, "校验") || s.Busy == "正在连接" || s.Busy == client.WaitingForTunnel || strings.HasPrefix(s.Busy, "正在更新订阅") || strings.HasPrefix(s.Busy, "正在测速") {
 					f.btn("abort", "取消", nil, "ghost", false, func() { f.do("abort", "") })
 				}
 			} else if !s.Locked {

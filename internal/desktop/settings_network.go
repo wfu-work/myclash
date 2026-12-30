@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"runtime"
 	"strconv"
 
 	"github.com/egoist/mygo"
@@ -17,7 +16,7 @@ func (f *frame) proxySettings() {
 			if i > 0 {
 				f.line()
 			}
-			unavailable := opt.key == "system" && runtime.GOOS != "darwin" || opt.key == "tun" && !network.TunnelSupported()
+			unavailable := !network.ScopeSupported(opt.key)
 			active := s.Scope == opt.key
 			col, hint := p.ink, scopeHelp(opt.key, s.Port)
 			if unavailable {

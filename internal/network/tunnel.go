@@ -1,36 +1,17 @@
+//go:build !windows
+
 package network
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"time"
 )
-
-// A privileged, short-lived relay only sees a compiled-in SOCKS configuration.
-// It never receives subscription data, a controller or a writable config path.
-const relayYAML = `log-level: warning
-ipv6: true
-tun:
-  enable: true
-  stack: mixed
-  auto-route: true
-  auto-detect-interface: true
-  dns-hijack: ["any:53", "tcp://any:53"]
-dns:
-  enable: true
-  enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
-  nameserver: [https://1.1.1.1/dns-query]
-proxies:
-  - {name: local, type: socks5, server: 127.0.0.1, port: %d, udp: true, interface-name: lo0}
-rules: ["MATCH,local"]
-`
 
 // SHA-256 of the extracted, unmodified darwin-arm64 v1.19.36 release.
 // Authenticate the root-private copy, avoiding a check/use race on the source.
@@ -61,19 +42,10 @@ cd "$D"
 /usr/bin/env -i HOME="$D" PATH="$PATH" "$D/mihomo" -d "$D" </dev/null >/dev/null 2>&1 &
 child=$!
 while alive && kill -0 "$child" 2>/dev/null; do /bin/sleep 1; done
-`, shellQuote(binary), relayDigest, fmt.Sprintf(relayYAML, port), pid, parent)
+`, shellQuote(binary), relayDigest, fmt.Sprintf(relayTemplate, "", port, ", interface-name: lo0"), pid, parent)
 }
 
 func TunnelSupported() bool { return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" }
-func tunPresent() bool {
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		if strings.HasPrefix(a.String(), "198.18.0.1/") {
-			return true
-		}
-	}
-	return false
-}
 func TunnelAdapter() (string, error) {
 	if !TunnelSupported() {
 		return "", errors.New("内置 TUN 中继仅适用于 Apple 芯片 Mac")
@@ -152,3 +124,5 @@ end run`
 		}
 	}
 }
+
+func RunTunnelWorker(args []string, extract func(string) (string, error)) int { return 1 }

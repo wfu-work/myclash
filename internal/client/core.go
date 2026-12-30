@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -179,40 +178,25 @@ func retainGeo(dir string) {
 	}
 }
 
-func command(ctx context.Context, path, dir string, b []byte, test bool) (*exec.Cmd, func(), error) {
+func command(ctx context.Context, path, dir string, b []byte, test bool) (*exec.Cmd, error) {
 	if path == "" {
-		return nil, nil, errors.New("未找到 Mihomo，请使用带内核的安装包或指定 MYCLASH_CORE")
+		return nil, errors.New("未找到 Mihomo，请使用带内核的安装包或指定 MYCLASH_CORE")
 	}
 	if e := os.MkdirAll(dir, 0700); e != nil {
-		return nil, nil, errors.New("无法创建内核运行目录")
+		return nil, errors.New("无法创建内核运行目录")
 	}
 	prepareGeo(path, dir)
-	cleanup := func() {}
-	file := "/dev/stdin"
-	if runtime.GOOS == "windows" {
-		tmp, e := os.CreateTemp(dir, "runtime-*.yaml")
-		if e != nil {
-			return nil, nil, e
-		}
-		file = tmp.Name()
-		cleanup = func() { os.Remove(file) }
-		_, e = tmp.Write(b)
-		tmp.Close()
-		if e != nil {
-			cleanup()
-			return nil, nil, e
-		}
-	}
-	args := []string{"-d", dir, "-f", file}
+	// Mihomo accepts "-" on all platforms, including Windows. Keep the
+	// subscription and controller secret off disk even if the process dies.
+	args := []string{"-d", dir, "-f", "-"}
 	if test {
 		args = append(args, "-t")
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
-	if file == "/dev/stdin" {
-		cmd.Stdin = bytes.NewReader(b)
-	}
+	configureCoreCommand(cmd)
+	cmd.Stdin = bytes.NewReader(b)
 	cmd.Dir = dir
-	return cmd, cleanup, nil
+	return cmd, nil
 }
 
 func validate(ctx context.Context, path, dir string, a *account) error {
@@ -222,11 +206,10 @@ func validate(ctx context.Context, path, dir string, a *account) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
-	cmd, clean, e := command(ctx, path, dir, data, true)
+	cmd, e := command(ctx, path, dir, data, true)
 	if e != nil {
 		return e
 	}
-	defer clean()
 	if e = cmd.Run(); e != nil {
 		retainGeo(dir)
 		if ctx.Err() != nil {

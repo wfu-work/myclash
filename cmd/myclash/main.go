@@ -68,13 +68,17 @@ func main() {
 	item := func(title string, fn func()) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: title, Click: func(*mygo.MenuItem, *mygo.Window) { fn() }}
 	}
-	settings := item("设置…", func() { show(5) })
-	settings.Accelerator = "CmdOrCtrl+,"
-	app.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "myclash", Submenu: []*mygo.MenuItem{{Role: mygo.RoleAbout}, settings, mygo.Separator(), {Role: mygo.RoleQuit}}},
-		{Label: "文件", Submenu: []*mygo.MenuItem{{Role: mygo.RoleClose}}},
-		{Role: mygo.RoleEditMenu}, {Role: mygo.RoleWindowMenu},
-	}))
+	if runtime.GOOS == "windows" {
+		app.SetMenu(nil)
+	} else {
+		settings := item("设置…", func() { show(5) })
+		settings.Accelerator = "CmdOrCtrl+,"
+		app.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+			{Label: "myclash", Submenu: []*mygo.MenuItem{{Role: mygo.RoleAbout}, settings, mygo.Separator(), {Role: mygo.RoleQuit}}},
+			{Label: "文件", Submenu: []*mygo.MenuItem{{Role: mygo.RoleClose}}},
+			{Role: mygo.RoleEditMenu}, {Role: mygo.RoleWindowMenu},
+		}))
+	}
 	app.WhenReady(func() {
 		if runtime.GOOS == "darwin" && app.Dock != nil {
 			_ = app.Dock.SetIcon(desktop.Icon(512, false))

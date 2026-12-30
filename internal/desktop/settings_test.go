@@ -1,13 +1,13 @@
 package desktop
 
 import (
-	"runtime"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/client"
+	"myclash/internal/network"
 )
 
 func TestFullPageSettings(t *testing.T) {
@@ -93,7 +93,7 @@ func TestSettingsActions(t *testing.T) {
 	s.actions = nil
 	s.Start = time.Now()
 	view.Frame()
-	if runtime.GOOS == "darwin" {
+	if network.ScopeSupported("system") {
 		click("本地端口")
 		if a.modal != "switch" || !a.opened || len(s.actions) != 0 {
 			t.Fatal("missing reconnect confirmation")
@@ -319,5 +319,40 @@ func TestWorkspaceTypography(t *testing.T) {
 	small := title()
 	if large.W <= normal.W || normal.W <= small.W {
 		t.Fatalf("title width did not scale: %v %v %v", small, normal, large)
+	}
+}
+
+func TestProxyScopeControls(t *testing.T) {
+	for _, target := range scopes[1:] {
+		t.Run(target.key, func(t *testing.T) {
+			if !network.ScopeSupported(target.key) {
+				t.Skip("unsupported scope")
+			}
+			s, a := startUI()
+			s.Scope = "local"
+			a.openSetting(proxyTab)
+			view := ui.NewTester(a.View, 1192, 778)
+			if err := view.Click(target.label); err != nil {
+				t.Fatal(err)
+			}
+			if len(s.actions) != 1 || s.actions[0].Op != "scope" || s.actions[0].Value != target.key {
+				t.Fatal(s.actions)
+			}
+			s.actions = nil
+			s.Start = time.Now()
+			view.Frame()
+			if err := view.Click(target.label); err != nil {
+				t.Fatal(err)
+			}
+			if a.modal != "switch" || !a.opened || len(s.actions) != 0 {
+				t.Fatal("missing reconnect confirmation")
+			}
+			if err := view.Click("切换并重连"); err != nil {
+				t.Fatal(err)
+			}
+			if len(s.actions) != 1 || s.actions[0].Op != "switch" || s.actions[0].Value != target.key || s.actions[0].Text != "scope" {
+				t.Fatal(s.actions)
+			}
+		})
 	}
 }

@@ -2,7 +2,7 @@
   "name": "myclash",
   "slug": "myclash",
   "identifier": "dev.myclash.desktop",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "icon": "assets/AppIcon.png",
   "main": "./cmd/myclash",
   "out": "build",

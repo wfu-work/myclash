@@ -3,25 +3,27 @@ set -eu
 cd "$(dirname "$0")/.."
 version=v1.19.36
 geover=0e965f09d1cf93ef249de5ac9e5ddc0668388409
-case "$(uname -sm)" in
-  "Darwin arm64") arch=arm64; sum=49ef7ee8877093f645c1c3b233af7846411591fca2c02c95e9626ae558536acb ;;
-  "Darwin x86_64") arch=amd64; sum=d6a4947b68651be583b503eac1e7bd1f5e3e735e338c373738c6673a423cac95 ;;
-  *) echo "Please install Mihomo for your platform and set MYCLASH_CORE" >&2; exit 1 ;;
-esac
 mkdir -p build
 tmp=$(mktemp -d build/download.XXXXXXXX)
 trap 'rm -rf "$tmp"' EXIT
-archive=build/mihomo-darwin-$arch-$version.gz
-if [ ! -f "$archive" ] || ! echo "$sum  $archive" | shasum -a 256 -c - >/dev/null 2>&1; then
-  curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 150 "https://github.com/MetaCubeX/mihomo/releases/download/$version/mihomo-darwin-$arch-$version.gz" -o "$tmp/archive"
-  echo "$sum  $tmp/archive" | shasum -a 256 -c -
-  mv "$tmp/archive" "$archive"
+if [ "${1:-}" != "geo-only" ]; then
+  case "$(uname -sm)" in
+    "Darwin arm64") arch=arm64; sum=49ef7ee8877093f645c1c3b233af7846411591fca2c02c95e9626ae558536acb ;;
+    "Darwin x86_64") arch=amd64; sum=d6a4947b68651be583b503eac1e7bd1f5e3e735e338c373738c6673a423cac95 ;;
+    *) echo "Please install Mihomo for your platform and set MYCLASH_CORE" >&2; exit 1 ;;
+  esac
+  archive=build/mihomo-darwin-$arch-$version.gz
+  if [ ! -f "$archive" ] || ! echo "$sum  $archive" | shasum -a 256 -c - >/dev/null 2>&1; then
+    curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 150 "https://github.com/MetaCubeX/mihomo/releases/download/$version/mihomo-darwin-$arch-$version.gz" -o "$tmp/archive"
+    echo "$sum  $tmp/archive" | shasum -a 256 -c -
+    mv "$tmp/archive" "$archive"
+  fi
+  echo "$sum  $archive" | shasum -a 256 -c -
+  gzip -dc "$archive" > "$tmp/mihomo"
+  chmod 755 "$tmp/mihomo"
+  mv "$tmp/mihomo" build/mihomo
+  build/mihomo -v
 fi
-echo "$sum  $archive" | shasum -a 256 -c -
-gzip -dc "$archive" > "$tmp/mihomo"
-chmod 755 "$tmp/mihomo"
-mv "$tmp/mihomo" build/mihomo
-build/mihomo -v
 
 fetch_geo() {
   src="$1"

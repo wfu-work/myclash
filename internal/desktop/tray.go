@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"fmt"
-	"runtime"
 	"strconv"
 
 	"github.com/egoist/mygo"
@@ -361,7 +360,7 @@ func (a *App) quickView(c *ui.Context, show func(int), quit func()) {
 				tText("范围", 11.5, 500, p.sub).Width(28).Shrink(0)
 				trayOpts := []option{{"local", "本地端口"}, {"system", "系统代理"}, {"tun", "TUN"}}
 				traySegments("scope", trayOpts, s.Scope, func(k string) bool {
-					return runtime.GOOS != "darwin" || (k == "tun" && !network.TunnelSupported())
+					return !network.ScopeSupported(k)
 				}, func(k string) {
 					if s.Online() {
 						show(0)

@@ -36,8 +36,14 @@ func elapsed(start time.Time) string {
 func scopeHelp(scope string, port int) string {
 	switch scope {
 	case "system":
+		if runtime.GOOS == "windows" {
+			return "使用当前用户的 Windows 代理设置，断开时恢复原配置"
+		}
 		return "仅接管遵循系统代理的应用，断开时恢复原设置"
 	case "tun":
+		if runtime.GOOS == "windows" {
+			return "通过 Wintun 虚拟网卡转发，连接时需管理员授权"
+		}
 		return "通过虚拟网卡转发，需要管理员授权"
 	default:
 		return fmt.Sprintf("应用需手动设置 HTTP 或 SOCKS5 代理 127.0.0.1:%d", port)
@@ -176,7 +182,7 @@ func (f *frame) controls() {
 			ui.Spacer(c)
 
 			chosen := s.Scope == opt.key
-			disabled := runtime.GOOS != "darwin" || opt.key == "tun" && !network.TunnelSupported()
+			disabled := !network.ScopeSupported(opt.key)
 			apply := func() {
 				v := opt.key
 				if chosen {
@@ -313,7 +319,7 @@ func (f *frame) welcome() {
 			if i > 0 {
 				f.line()
 			}
-			disabled := opt.key == "system" && runtime.GOOS != "darwin" || opt.key == "tun" && !network.TunnelSupported()
+			disabled := !network.ScopeSupported(opt.key)
 			col := p.sub
 			if opt.key == s.Scope {
 				col = p.blue

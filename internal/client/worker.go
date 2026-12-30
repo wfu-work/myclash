@@ -17,9 +17,14 @@ import (
 // owns its child handle, so cleanup never signals a PID read from a stale file.
 const workerFlag = "--myclash-core-worker"
 
-func WorkerMode() bool { return len(os.Args) == 4 && os.Args[1] == workerFlag }
+func WorkerMode() bool {
+	return (len(os.Args) == 4 && os.Args[1] == workerFlag) || (len(os.Args) > 1 && os.Args[1] == network.TunnelWorkerFlag)
+}
 
 func RunWorker() int {
+	if os.Args[1] == network.TunnelWorkerFlag {
+		return network.RunTunnelWorker(os.Args[2:], bundledCore)
+	}
 	path, dir := os.Args[2], os.Args[3]
 	var length uint32
 	if binary.Read(os.Stdin, binary.BigEndian, &length) != nil || length == 0 || length > 64<<20 {
@@ -29,11 +34,10 @@ func RunWorker() int {
 	if _, e := io.ReadFull(os.Stdin, data); e != nil {
 		return 1
 	}
-	cmd, clean, e := command(context.Background(), path, dir, data, false)
+	cmd, e := command(context.Background(), path, dir, data, false)
 	if e != nil {
 		return 1
 	}
-	defer clean()
 	if cmd.Start() != nil {
 		return 1
 	}
@@ -55,7 +59,10 @@ func RunWorker() int {
 				_ = network.New(root).Restore()
 			}
 		}
-		_ = cmd.Process.Signal(os.Interrupt)
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			// os.Interrupt cannot be delivered to a Windows console-less core.
+			_ = cmd.Process.Kill()
+		}
 		select {
 		case <-done:
 		case <-time.After(1800 * time.Millisecond):

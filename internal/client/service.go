@@ -19,6 +19,8 @@ import (
 	"myclash/internal/network"
 )
 
+const WaitingForTunnel = "正在等待 TUN 授权与网卡就绪"
+
 var bundledCore func(string) (string, error)
 
 // A single worker owns mutable state. Published snapshots are immutable.
@@ -62,13 +64,13 @@ type Service struct {
 	mu       sync.Mutex
 	abort    context.CancelFunc
 
-	disk    store
-	db      database
-	state   Snapshot
-	path    string
-	proxy   *network.Proxy
-	core    *core
-	relay   <-chan struct{}
+	disk         store
+	db           database
+	state        Snapshot
+	path         string
+	proxy        *network.Proxy
+	core         *core
+	relay        <-chan struct{}
 	sampled      time.Time
 	misses       int
 	retryAt      time.Time
@@ -188,7 +190,7 @@ func (s *Service) loop() {
 			s.state.Problem = e.Error()
 		}
 	}
-	if s.proxy.Pending() && runtime.GOOS == "darwin" {
+	if s.proxy.Pending() && network.ScopeSupported("system") {
 		if e := s.proxy.Restore(); e != nil {
 			s.state.Problem = e.Error()
 		} else {
@@ -406,7 +408,7 @@ func (s *Service) act(ctx context.Context, a Action) (string, error) {
 		if a.Value == "tun" && !network.TunnelSupported() {
 			return "", errors.New("当前平台不支持 TUN")
 		}
-		if runtime.GOOS != "darwin" && a.Value != "local" {
+		if !network.ScopeSupported(a.Value) {
 			return "", errors.New("当前平台仅支持本地代理")
 		}
 		d.Scope = a.Value
@@ -592,7 +594,13 @@ func (s *Service) connect(ctx context.Context) (string, error) {
 	var iface string
 	var ownTun bool
 	var e error
+	if !network.ScopeSupported(s.db.Scope) {
+		return "", errors.New("当前平台不支持已选择的代理范围，请切换至本地端口")
+	}
 	if s.db.Scope == "tun" {
+		if runtime.GOOS == "windows" && bundledCore == nil {
+			return "", errors.New("Windows TUN 需要内置内核，请使用配套安装包")
+		}
 		ownTun = true
 		iface, e = network.TunnelAdapter()
 		if e != nil {
@@ -625,6 +633,8 @@ func (s *Service) connect(ctx context.Context) (string, error) {
 			return "", e
 		}
 	case "tun":
+		s.state.Busy = WaitingForTunnel
+		s.publish()
 		s.relay, e = network.StartTunnel(ctx, s.path, s.db.Port, c.cmd.Process.Pid)
 		if e != nil {
 			return "", e
@@ -634,6 +644,8 @@ func (s *Service) connect(ctx context.Context) (string, error) {
 		return "", ctx.Err()
 	}
 	select {
+	case <-s.relay:
+		return "", errors.New("TUN 中继在连接过程中退出")
 	case <-c.done:
 		return "", errors.New("内核在连接过程中退出")
 	default:

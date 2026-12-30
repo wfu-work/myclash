@@ -214,7 +214,7 @@ func config(a account, mode string, port int, addr, secret, iface string, ownTun
 		}
 		for _, v := range proxies {
 			if p, ok := v.(object); ok {
-				if isLoopbackServer(p["server"]) {
+				if isLoopbackServer(p["server"]) && !(runtime.GOOS == "windows" && ownTun) {
 					p["interface-name"] = lo
 				} else {
 					delete(p, "interface-name")

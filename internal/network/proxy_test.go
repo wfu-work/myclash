@@ -1,3 +1,5 @@
+//go:build !windows
+
 package network
 
 import (
@@ -168,7 +170,7 @@ func TestRelay(t *testing.T) {
 	}
 	if core := os.Getenv("MYCLASH_TEST_CORE"); core != "" {
 		cmd := exec.Command(core, "-d", t.TempDir(), "-t", "-f", "/dev/stdin")
-		cmd.Stdin = strings.NewReader(fmt.Sprintf(relayYAML, 7890))
+		cmd.Stdin = strings.NewReader(fmt.Sprintf(relayTemplate, "", 7890, ", interface-name: lo0"))
 		if b, e := cmd.CombinedOutput(); e != nil {
 			t.Fatal(string(b), e)
 		}

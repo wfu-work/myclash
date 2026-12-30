@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -49,7 +50,7 @@ func extractAsset(dir, name, gzData, sum string, perm os.FileMode) (string, erro
 		return "", err
 	}
 	path := filepath.Join(dir, name)
-	if i, e := os.Lstat(path); e == nil && i.Mode().IsRegular() && i.Mode().Perm() == perm {
+	if i, e := os.Lstat(path); e == nil && i.Mode().IsRegular() && (runtime.GOOS == "windows" || i.Mode().Perm() == perm) {
 		if f, err := os.Open(path); err == nil {
 			ok := matchesHash(f, sum)
 			f.Close()
@@ -85,7 +86,11 @@ func extractCore(root string) (string, error) {
 	if len(coreHash) != 64 {
 		return "", errors.New("缺少内核校验值")
 	}
-	path, err := extractAsset(filepath.Join(root, "bin"), "mihomo-"+coreHash[:16], embedded, coreHash, 0700)
+	name := "mihomo-" + coreHash[:16]
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	path, err := extractAsset(filepath.Join(root, "bin"), name, embedded, coreHash, 0700)
 	if err != nil {
 		return "", err
 	}
