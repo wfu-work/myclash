@@ -24,6 +24,7 @@ func ClampFontSize(size int) int {
 }
 
 type Settings struct {
+	DelayURL                                string
 	Daily                                   bool
 	FloatingCanvas, CompactDensity          bool
 	CompactSidebar, LongChart, ReduceMotion bool

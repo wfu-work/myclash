@@ -26,6 +26,7 @@ func (f *frame) diagnosticSettings() {
 	if s.Pending {
 		f.restoreSettings()
 	}
+	f.probeSettings()
 	f.settingGroup("运行状态", func() {
 		status, col := "已停止", p.muted
 		if s.Online() {

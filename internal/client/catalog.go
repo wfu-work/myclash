@@ -179,6 +179,9 @@ func (s *Service) nodeAction(ctx context.Context, a Action, d database) (string,
 	if g.Kind != "Selector" {
 		return "", errors.New("该策略组由内核自动选择")
 	}
+	if g.Name == acc.Failover.Group || g.Name == "GLOBAL" {
+		s.cancelCheck(true)
+	}
 	acc.Choices = maps.Clone(acc.Choices)
 	if acc.Choices == nil {
 		acc.Choices = map[string]string{}

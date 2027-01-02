@@ -19,6 +19,9 @@ type Backend interface {
 }
 
 type App struct {
+	sceneEditor
+	poolEditor
+	toolsState
 	prefs settingsState
 
 	modal, detail, query, lastProfile      string
@@ -496,6 +499,9 @@ func (f *frame) header(compact bool) {
 		}
 		f.text(pages[f.Page].name, 20, 600, p.ink)
 		ui.Spacer(c)
+		if f.s.Active != "" {
+			f.btn("scenes", "场景", sceneIcon, "link", f.busy(), f.openScenes).Tooltip("场景模式")
+		}
 		b := ui.ButtonBase(c.Key("command")).Size(224, 31).Padding(0, 8, 0, 10).Gap(7).Label("搜索节点或指令").Cursor(ui.CursorPointer).Radius(8).Background(searchBg)
 		edge := p.line
 		if b.Hovered() {
@@ -553,11 +559,24 @@ func (a *App) View(c *ui.Context) {
 		a.group = ""
 		a.pageNum = 0
 		a.lastProfile = s.Active
+		a.available = false
+		if a.opened && (a.modal == "pool" || a.modal == "pool-nodes" || a.modal == "route" || a.modal == "override" || a.modal == "undo" || a.modal == "connection") {
+			a.dismiss()
+		}
 		a.onlyFav = false
+	}
+	if !s.Online() || a.Page != 3 {
+		a.frozen = nil
+		a.paused = false
+		a.closed = false
+		if a.modal == "connection" {
+			a.dismiss()
+		}
 	}
 	if s.Notice != a.lastNotice {
 		a.lastNotice = s.Notice
-		if strings.HasPrefix(s.Notice, "测速完成") || strings.HasPrefix(s.Notice, "已更新") || strings.HasPrefix(s.Notice, "已恢复") || strings.HasPrefix(s.Notice, "已导入") {
+		if strings.HasPrefix(s.Notice, "测速完成") || strings.HasPrefix(s.Notice, "已更新") || strings.HasPrefix(s.Notice, "已恢复") || strings.HasPrefix(s.Notice, "已导入") ||
+			strings.HasPrefix(s.Notice, "已保存场景") || strings.HasPrefix(s.Notice, "已应用场景") || s.Notice == "已删除场景" {
 			a.feedback(s.Notice)
 		}
 	}

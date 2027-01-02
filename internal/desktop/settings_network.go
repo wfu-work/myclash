@@ -62,6 +62,15 @@ func (f *frame) proxySettings() {
 			})
 		}
 	})
+	f.failoverSettings()
+	if s.Active != "" {
+		f.settingGroup("场景模式", func() {
+			f.settingRow("切换场景", "保存当前订阅、节点、路由和备用节点池，方便下次切换。", func() {
+				f.btn("manage-scenes", "管理场景", right, "link", f.busy(), f.openScenes)
+			})
+		})
+	}
+	f.routes()
 	if s.Pending {
 		f.restoreSettings()
 	}

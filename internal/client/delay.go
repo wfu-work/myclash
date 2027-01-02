@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"myclash/internal/insight"
 )
 
 func builtinNode(name string) bool {
@@ -176,6 +178,8 @@ func (s *Service) batchOn(ctx context.Context, core *core, groups []Group, name 
 	if len(leaves) == 0 {
 		return "", errors.New("此分组没有可测速的节点")
 	}
+	s.round++
+	target := insight.Target(s.db.DelayURL)
 	s.testing = testing
 	defer func() {
 		s.testing = nil
@@ -205,7 +209,7 @@ func (s *Service) batchOn(ctx context.Context, core *core, groups []Group, name 
 				if runCtx.Err() != nil {
 					return
 				}
-				delay, _ := core.test(runCtx, n.Name)
+				delay, _ := core.testAt(runCtx, n.Name, target)
 				results <- measurement{n.Name, delay}
 			}
 		})
@@ -241,7 +245,7 @@ loop:
 				passed++
 			}
 			delete(s.testing, m.name)
-			s.recordDelay(s.db.Active, m.name, m.ms)
+			s.measured(m.name, m.ms)
 			groups = deriveSubGroupDelays(applyNodeDelay(groups, m.name, m.ms))
 			if liveSession {
 				s.state.Groups = groups

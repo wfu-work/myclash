@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"myclash/internal/insight"
 )
 
 const maxProfile = 8 << 20
@@ -31,6 +33,10 @@ type Profile struct {
 	Remote              bool
 }
 type account struct {
+	Scenes    []insight.Scene
+	Failover  insight.Failover
+	Overrides insight.Overrides
+	Previous  *insight.Overrides
 	Primary   string
 	Favorites []string
 	catalog   []Group
@@ -143,8 +149,8 @@ func config(a account, mode string, port int, addr, secret, iface string, ownTun
 		"mode": mode, "log-level": "warning", "allow-lan": false, "bind-address": "127.0.0.1",
 		"mixed-port": port, "external-controller": addr, "secret": secret,
 		// Measure the second request on a warm connection in both live and temporary cores.
-		"unified-delay": true,
-		"profile":       object{"store-selected": false, "store-fake-ip": false},
+		"unified-delay": true, "find-process-mode": "always",
+		"profile": object{"store-selected": false, "store-fake-ip": false},
 	}
 	for _, k := range []string{"proxies", "proxy-groups", "rules", "sub-rules", "proxy-providers", "rule-providers", "hosts", "ipv6", "dns", "sniffer"} {
 		if v, ok := raw[k]; ok {
@@ -221,6 +227,20 @@ func config(a account, mode string, port int, addr, secret, iface string, ownTun
 				}
 			}
 		}
+	}
+	var names []string
+	for _, value := range groups {
+		if g, ok := value.(object); ok {
+			if name, ok := g["name"].(string); ok {
+				names = append(names, name)
+			}
+		}
+	}
+	if len(groups) == 0 {
+		names = []string{fallback}
+	}
+	if e := a.Overrides.Apply(out, names); e != nil {
+		return nil, 0, e
 	}
 	b, e := yaml.Marshal(out)
 	if e != nil {

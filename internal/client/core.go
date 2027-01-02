@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"myclash/internal/insight"
 )
 
 type Node struct {
@@ -30,6 +32,9 @@ type Group struct {
 	Nodes           []Node
 }
 type Connection struct {
+	Process, IP                   string
+	Start, Sampled, Closed        time.Time
+	UpRate, DownRate              int64
 	ID, Host, Network, Rule, Exit string
 	Upload, Download              int64
 }
@@ -359,6 +364,9 @@ func (c *core) request(ctx context.Context, method, path string, in, out any) er
 		return errors.New("无法连接本地内核")
 	}
 	defer r.Body.Close()
+	if r.StatusCode == 504 && strings.Contains(path, "/delay?") {
+		return errTimeout
+	}
 	if r.StatusCode/100 != 2 {
 		return fmt.Errorf("内核拒绝操作（HTTP %d）", r.StatusCode)
 	}
@@ -436,7 +444,9 @@ func (c *core) mode(ctx context.Context, m string) error {
 }
 
 // Match Clash Verge's default target for manual node and group probes.
-const defaultDelayURL = "http://cp.cloudflare.com/generate_204"
+const defaultDelayURL = insight.DefaultTarget
+
+var errTimeout = errors.New("节点测速超时")
 
 func (c *core) test(ctx context.Context, node string) (int, error) {
 	return c.testAt(ctx, node, defaultDelayURL)
@@ -445,8 +455,11 @@ func (c *core) testAt(ctx context.Context, node, target string) (int, error) {
 	var result struct{ Delay int }
 	query := url.Values{"url": {target}, "timeout": {"5000"}}
 	err := c.request(ctx, "GET", "/proxies/"+url.PathEscape(node)+"/delay?"+query.Encode(), nil, &result)
+	if errors.Is(err, errTimeout) {
+		return -1, errTimeout
+	}
 	if err != nil || result.Delay <= 0 {
-		return -1, errors.New("节点测速失败，请检查网络或更换节点")
+		return -2, errors.New("节点测速失败，请检查网络或更换节点")
 	}
 	return result.Delay, nil
 }
@@ -457,19 +470,22 @@ func (c *core) testGroupAt(ctx context.Context, group, target string) (int, erro
 	var delays map[string]int
 	query := url.Values{"url": {target}, "timeout": {"5000"}}
 	err := c.request(ctx, "GET", "/group/"+url.PathEscape(group)+"/delay?"+query.Encode(), nil, &delays)
+	if errors.Is(err, errTimeout) {
+		return -1, errTimeout
+	}
 	if err != nil || len(delays) == 0 {
-		return -1, errors.New("节点测速失败，请检查网络或更换节点")
+		return -2, errors.New("节点测速失败，请检查网络或更换节点")
 	}
 	groups, err := c.groups(ctx, "rule")
 	if err != nil {
-		return -1, err
+		return -2, err
 	}
 	for _, g := range groups {
 		if g.Name == group && g.Now != "" {
 			if d := delays[g.Now]; d > 0 {
 				return d, nil
 			}
-			return -1, errors.New("当前选中节点测速失败，请检查网络或更换节点")
+			return -2, errors.New("当前选中节点测速失败，请检查网络或更换节点")
 		}
 	}
 	best := 0
@@ -479,7 +495,7 @@ func (c *core) testGroupAt(ctx context.Context, group, target string) (int, erro
 		}
 	}
 	if best <= 0 {
-		return -1, errors.New("节点测速失败，请检查网络或更换节点")
+		return -2, errors.New("节点测速失败，请检查网络或更换节点")
 	}
 	return best, nil
 }
@@ -488,12 +504,13 @@ func (c *core) stats(ctx context.Context) (Stats, error) {
 	var data struct {
 		UploadTotal, DownloadTotal int64
 		Connections                []struct {
-			ID, Rule         string
-			Upload, Download int64
-			Chains           []string
-			Metadata         struct {
-				Host, DestinationIP, Network string
-				DestinationPort              json.RawMessage
+			ID, Rule, RulePayload string
+			Start                 time.Time
+			Upload, Download      int64
+			Chains                []string
+			Metadata              struct {
+				Host, DestinationIP, Network, Process, SniffHost string
+				DestinationPort                                  json.RawMessage
 			}
 		}
 	}
@@ -504,12 +521,18 @@ func (c *core) stats(ctx context.Context) (Stats, error) {
 	for _, v := range data.Connections {
 		host := v.Metadata.Host
 		if host == "" {
+			host = v.Metadata.SniffHost
+		}
+		if host == "" {
 			host = v.Metadata.DestinationIP
 		}
 		if port := strings.Trim(string(v.Metadata.DestinationPort), `"`); port != "" && port != "0" && port != "null" {
 			host = net.JoinHostPort(host, port)
 		}
-		out.Connections = append(out.Connections, Connection{v.ID, host, strings.ToUpper(v.Metadata.Network), v.Rule, strings.Join(v.Chains, " ← "), v.Upload, v.Download})
+		if v.RulePayload != "" {
+			v.Rule += "(" + v.RulePayload + ")"
+		}
+		out.Connections = append(out.Connections, Connection{ID: v.ID, Host: host, Network: strings.ToUpper(v.Metadata.Network), Rule: v.Rule, Exit: strings.Join(v.Chains, " ← "), Upload: v.Upload, Download: v.Download, Process: v.Metadata.Process, IP: v.Metadata.DestinationIP, Start: v.Start})
 	}
 	return out, nil
 }

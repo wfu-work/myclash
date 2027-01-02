@@ -68,10 +68,10 @@ const (
 var settingTabs = [...]settingTab{
 	appearanceTab:   {"偏好设置", "通用与外观", "主题 深色 浅色 跟随系统 布局与显示 悬浮卡片布局 顶栏 间距 圆角 floating canvas 界面密度 舒适 紧凑 density comfortable compact 侧栏 折叠 收起 图标 动画 减少动态效果 流量图 时间范围 工作台 general theme appearance " + typographyKeywords, appearanceIcon, (*frame).appearanceSettings},
 	shortcutsTab:    {"偏好设置", "快捷键", "键盘 热键 指令 搜索 快捷操作 快速连接 shortcuts keyboard cmd", keyboardIcon, (*frame).shortcutSettings},
-	proxyTab:        {"网络与订阅", "代理与路由", "代理范围 系统代理 TUN 模式 规则 全局 直连 虚拟网卡 分流 proxy route", globe, (*frame).proxySettings},
+	proxyTab:        {"网络与订阅", "代理与路由", "代理范围 系统代理 TUN 模式 规则 全局 直连 虚拟网卡 分流 自定义规则 域名 配置覆写 DNS 测速地址 场景 工作 影音 游戏 故障 自动切换 备用节点池 回切 proxy route", globe, (*frame).proxySettings},
 	portsTab:        {"网络与订阅", "端口与终端", "本地端口 混合端口 地址 复制 命令 HTTP HTTPS SOCKS5 shell port terminal 127.0.0.1", terminalIcon, (*frame).portSettings},
 	subscriptionTab: {"网络与订阅", "订阅更新", "每天 自动更新 远程 刷新 配置文件 导入 管理 subscription update", cloud, (*frame).subscriptionSettings},
-	diagnosticsTab:  {"支持与关于", "诊断与恢复", "连接 异常 运行日志 故障 排查 恢复系统代理 Mihomo 内核 状态 日志 logs diagnostics", pulseIcon, (*frame).diagnosticSettings},
+	diagnosticsTab:  {"支持与关于", "诊断与恢复", "连接 异常 运行日志 故障 排查 恢复系统代理 Mihomo 内核 状态 日志 网络检测 出口 IP IPv6 网站 logs diagnostics", pulseIcon, (*frame).diagnosticSettings},
 	aboutTab:        {"支持与关于", "关于 myclash", "版本 系统 架构 开源许可 第三方 版权 MyGo 内核 Mihomo about version license", infoIcon, (*frame).aboutSettings},
 }
 

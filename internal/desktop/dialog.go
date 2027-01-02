@@ -14,7 +14,7 @@ func (f *frame) dialogs() {
 		return
 	}
 	p, c := f.p, f.c
-	title := map[string]string{"import": "导入订阅", "switch": "切换并重新连接", "remove": "移除订阅", "port": "混合端口", "cmd": "搜索节点或指令", "pick": "选择节点", "notifications": "通知", "quick": "快捷面板"}[f.modal]
+	title := map[string]string{"scenes": "场景模式", "scene-detail": "场景详情", "scene-create": "保存当前配置", "scene-rename": "重命名场景", "scene-delete": "删除场景", "scene-update": "更新场景", "pool": "备用节点池", "pool-nodes": "选择备用节点", "connection": "连接详情", "route": "自定义分流", "target": "测速地址", "undo": "撤销修改", "override": "配置覆写", "import": "导入订阅", "switch": "切换并重新连接", "remove": "移除订阅", "port": "混合端口", "cmd": "搜索节点或指令", "pick": "选择节点", "notifications": "通知", "quick": "快捷面板"}[f.modal]
 	ui.DialogBase(c.Key("dialog-"+f.modal), &f.opened, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(10, 22, 42, .29))
 		panel.Column().Label(title).Width(458).MaxHeight(f.h-36).Background(p.sheet).Radius(16).Clip().Border(hairline, p.border).Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, .24))
@@ -25,6 +25,14 @@ func (f *frame) dialogs() {
 		})
 		f.line()
 		switch f.modal {
+		case "scenes", "scene-create", "scene-rename", "scene-detail", "scene-delete", "scene-update":
+			f.sceneDialog()
+		case "pool":
+			f.poolDialog()
+		case "pool-nodes":
+			f.poolNodesDialog()
+		case "connection", "route", "target", "override", "undo":
+			f.toolsDialog()
 		case "import":
 			f.importForm()
 		case "cmd", "pick":

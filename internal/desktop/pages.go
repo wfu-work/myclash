@@ -42,7 +42,7 @@ func (f *frame) empty(icon *ui.SVG, title, hint, action string, fn func()) {
 }
 
 func (f *frame) search() {
-	if f.input("search", &f.filter).Height(32).Grow(1).MinWidth(0).Label("搜索").Placeholder([]string{"", "搜索节点或协议", "", "搜索域名或协议", "搜索日志"}[f.Page]).Changed() {
+	if f.input("search", &f.filter).Height(32).Grow(1).MinWidth(0).Label("搜索").Placeholder([]string{"", "搜索节点或协议", "", "搜索域名、应用或规则", "搜索日志"}[f.Page]).Changed() {
 		f.pageNum = 0
 	}
 }
@@ -91,6 +91,19 @@ func (f *frame) proxies() {
 	}
 	g := f.groupView()
 	fav := f.favorites(g)
+	source := g.Nodes
+	if f.onlyFav {
+		source = fav
+	}
+	rows := make([]client.Node, 0, len(source))
+	for _, n := range source {
+		if (!f.available || s.Available(n)) && f.matches(n.Name+" "+n.Kind) {
+			rows = append(rows, n)
+		}
+	}
+	visible := g
+	visible.Nodes = rows
+	best := s.Best(visible)
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Height(f.density(40, 36)).Children(func() {
 		ui.Row(c).Radius(8).Padding(3).Background(p.field).Children(func() {
 			for i, title := range []string{fmt.Sprintf("全部节点 %d", len(g.Nodes)), fmt.Sprintf("常用 %d", len(fav))} {
@@ -140,19 +153,22 @@ func (f *frame) proxies() {
 		case !s.Online():
 			hint = "连接时应用选择"
 		}
+		if s.Failover.Enabled && s.Failover.Group == g.Name {
+			hint = "自动切换 · " + watchSummary(s)
+		}
 		f.text(hint, 12, 400, p.muted).Grow(1).MinWidth(0).Tooltip(hint)
+		if s.Round > 0 || len(s.Readings) > 0 || f.available {
+			filter := "只看可用"
+			if f.available {
+				filter = "显示全部"
+			}
+			f.btn("available", filter, nil, "ghost", false, func() { f.available = !f.available; f.pageNum = 0 }).Padding(0, 6)
+			if best.Name != "" && len(s.Testing) == 0 {
+				f.btn("best", "选最快", nil, "link", f.busy() || g.Now == best.Name, func() { f.choose(g, best) }).Padding(0, 6).Tooltip(best.Name + " · " + strconv.Itoa(best.Delay) + " ms")
+			}
+		}
 		f.btn("change-sub", "切换订阅", folders, "ghost", false, func() { f.Navigate(2) })
 	})
-	source := g.Nodes
-	if f.onlyFav {
-		source = fav
-	}
-	rows := make([]client.Node, 0, len(source))
-	for _, n := range source {
-		if f.matches(n.Name + " " + n.Kind) {
-			rows = append(rows, n)
-		}
-	}
 	if f.fastest {
 		rank := func(d int) int {
 			if d <= 0 {
@@ -163,7 +179,7 @@ func (f *frame) proxies() {
 		slices.SortStableFunc(rows, func(a, b client.Node) int { return rank(a.Delay) - rank(b.Delay) })
 	}
 	if len(rows) == 0 {
-		f.empty(searchIcon, "没有匹配的节点", "试试其他名称或筛选条件。", "清除筛选", func() { f.filter = ""; f.onlyFav = false })
+		f.empty(searchIcon, "没有匹配的节点", "试试其他名称或筛选条件。", "清除筛选", func() { f.filter = ""; f.onlyFav = false; f.available = false })
 		return
 	}
 	lo, hi := f.paginate(len(rows))
@@ -176,7 +192,7 @@ func (f *frame) proxies() {
 			ui.Row(c).Gap(gap).Children(func() {
 				for j := range cols {
 					if i+j < hi {
-						f.nodeCard(g, rows[i+j])
+						f.nodeCard(g, rows[i+j], best.Name)
 					} else {
 						ui.Box(c).Grow(1).Basis(0)
 					}
@@ -185,7 +201,7 @@ func (f *frame) proxies() {
 		}
 	})
 }
-func (f *frame) nodeCard(g client.Group, n client.Node) {
+func (f *frame) nodeCard(g client.Group, n client.Node, best string) {
 	c, p, s := f.c, f.p, f.s
 	active := n.Name == g.Now && s.Mode != "direct"
 	marked := slices.Contains(s.Favorites, n.Name)
@@ -213,10 +229,14 @@ func (f *frame) nodeCard(g client.Group, n client.Node) {
 		})
 		ui.Row(c).Gap(8).Height(24).AlignItems(ui.Center).Children(func() {
 			f.text(n.Kind, 12, 400, p.muted).MinWidth(0)
-			for _, k := range []string{"IEPL", "IPLC", "BGP"} {
-				if strings.Contains(strings.ToUpper(n.Name), k) {
-					f.tag(k, p.sub)
-					break
+			if n.Name == best && len(s.Testing) == 0 {
+				f.text("推荐", 11.5, 500, p.blue).Shrink(0)
+			} else {
+				for _, k := range []string{"IEPL", "IPLC", "BGP"} {
+					if strings.Contains(strings.ToUpper(n.Name), k) {
+						f.tag(k, p.sub)
+						break
+					}
 				}
 			}
 			ui.Spacer(c)
@@ -233,7 +253,7 @@ func (f *frame) nodeCard(g client.Group, n client.Node) {
 					f.text("测速", 11.5, 500, p.ink).Shrink(0)
 				})
 			default:
-				delayBtn.Tooltip("点击重新测速").Children(func() { f.lat(n) })
+				delayBtn.Tooltip(f.delayTip(n)).Children(func() { f.lat(n) })
 			}
 			delayBtn.OnClick(func() { f.do("test", n.Name) })
 		})
@@ -407,21 +427,70 @@ func (f *frame) connections() {
 		f.empty(chart, "未连接", "连接后可查看目标地址和出站节点。", "立即连接", f.Toggle)
 		return
 	}
+	source := s.Connections
+	if f.closed {
+		source = s.Recent
+	}
+	if f.paused {
+		source = f.frozen
+	}
 	ui.Row(c).AlignItems(ui.Center).Gap(10).Height(f.density(40, 36)).Children(func() {
-		ui.Row(c).Width(198).Children(f.search)
-		f.text(fmt.Sprintf("%d 个连接", len(s.Connections)), 13, 400, p.sub)
+		ui.Row(c).Grow(1).MinWidth(78).MaxWidth(198).Children(f.search)
+		if f.grouping == "" {
+			f.grouping = "不分组"
+		}
+		ui.Select(c.Key("group-connections"), &f.grouping, []string{"不分组", "按域名", "按应用", "按节点"}).Width(103).Height(32).Label("连接分组").OnChange(func() { f.pageNum = 0 })
+		f.btn("recent", map[bool]string{true: "活动连接", false: "最近关闭"}[f.closed], nil, "ghost", false, func() { f.closed = !f.closed; f.paused = false; f.frozen = nil; f.pageNum = 0 }).Padding(0, 6)
+		f.btn("pause", map[bool]string{true: "继续", false: "暂停"}[f.paused], nil, "ghost", false, func() {
+			f.paused = !f.paused
+			f.frozen = nil
+			if f.paused {
+				f.frozen = s.Connections
+				if f.closed {
+					f.frozen = s.Recent
+				}
+			}
+		}).Padding(0, 6)
+		if f.w > 760 {
+			f.text(fmt.Sprintf("%d 个连接", len(source)), 13, 400, p.sub)
+		}
 		ui.Spacer(c)
-		f.btn("closeAll", "关闭全部", closeIcon, "normal", f.busy() || len(s.Connections) == 0, func() { f.do("closeAll", "") })
+		if !f.closed {
+			f.btn("closeAll", "关闭全部", closeIcon, "normal", f.busy() || len(s.Connections) == 0, func() { f.do("closeAll", "") })
+		}
 	})
 	rows := []client.Connection{}
-	for _, v := range s.Connections {
-		if f.matches(v.Host + " " + v.Network + " " + v.Exit + " " + v.Rule) {
+	groupBy := func(v client.Connection) string {
+		switch f.grouping {
+		case "按域名":
+			if d := v.Domain(); d != "" {
+				return d
+			}
+			return v.IP
+		case "按节点":
+			return strings.SplitN(v.Exit, " ← ", 2)[0]
+		case "按应用":
+			return v.Process
+		}
+		return ""
+	}
+	counts := map[string]int{}
+	for _, v := range source {
+		if f.matches(v.Host + " " + v.Network + " " + v.Exit + " " + v.Rule + " " + v.IP + " " + v.Process) {
+			counts[groupBy(v)]++
 			rows = append(rows, v)
 		}
+	}
+	if len(rows) == 0 && f.closed {
+		f.empty(chart, "暂无匹配的记录", "仅显示本次连接期间观察到的最近 100 条已关闭连接。", "", nil)
+		return
 	}
 	if len(rows) == 0 {
 		f.empty(chart, "暂无匹配的连接", "应用流量通过 myclash 时，这里会显示目标和出口。", "", nil)
 		return
+	}
+	if f.grouping != "不分组" {
+		slices.SortStableFunc(rows, func(a, b client.Connection) int { return strings.Compare(groupBy(a), groupBy(b)) })
 	}
 	lo, hi := f.paginate(len(rows))
 	f.panelBox().Clip().Children(func() {
@@ -434,7 +503,11 @@ func (f *frame) connections() {
 				weight = 400
 			}
 			b.Children(func() {
-				f.text(v.Host, 13, weight, fg).Grow(1.42).Basis(0).MinWidth(0).Tooltip(v.Host)
+				if header {
+					f.text(v.Host, 13, weight, fg).Grow(1.42).Basis(0).MinWidth(0)
+				} else {
+					ui.ButtonBase(c.Key("detail")).Grow(1.42).Basis(0).MinWidth(0).Height(32).Label("详情 " + v.Host).Cursor(ui.CursorPointer).Tooltip(v.Host).Children(func() { f.text(v.Host, 13, weight, p.blue).MinWidth(0) }).OnClick(func() { f.connection = v; f.open("connection") })
+				}
 				ui.Row(c).Width(66).Children(func() {
 					if header {
 						f.text("网络", 13, 400, p.sub)
@@ -449,7 +522,7 @@ func (f *frame) connections() {
 				}
 				f.text(d, 13, 400, fg).Width(84)
 				f.text(u, 13, 400, fg).Width(84)
-				if header {
+				if header || f.closed {
 					ui.Box(c).Width(30)
 				} else {
 					f.btn("关闭连接", "", closeIcon, "ghost", f.busy(), func() { f.do("close", v.ID) })
@@ -457,7 +530,14 @@ func (f *frame) connections() {
 			})
 		}
 		row(client.Connection{Host: "目标地址", Exit: "出口"}, true)
-		for _, conn := range rows[lo:hi] {
+		for i, conn := range rows[lo:hi] {
+			if key := groupBy(conn); f.grouping != "不分组" && (i == 0 || key != groupBy(rows[lo+i-1])) {
+				title := key
+				if title == "" {
+					title = "未识别"
+				}
+				ui.Row(c).Height(31).Background(p.field).Padding(0, 14).AlignItems(ui.Center).Children(func() { f.text(fmt.Sprintf("%s · %d", title, counts[key]), 12, 500, p.sub) })
+			}
 			f.line()
 			row(conn, false)
 		}

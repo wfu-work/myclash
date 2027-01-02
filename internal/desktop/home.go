@@ -104,6 +104,9 @@ func (f *frame) lat(n client.Node) {
 	if n.Delay < 0 {
 		col, text = f.p.red, "超时"
 	}
+	if n.Delay == -2 {
+		text = "失败"
+	}
 	if n.Delay > 0 {
 		text = strconv.Itoa(n.Delay) + " ms"
 		col = f.p.green
@@ -258,6 +261,13 @@ func (f *frame) hero(height float32, welcome bool) {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					f.icon(clockIcon, 14, p.sub)
 					f.text(elapsed(s.Start), 14, 400, p.sub)
+					if s.Online() {
+						title := "出口检测"
+						if r := s.Report; len(r.Results) > 2 && r.Results[2].OK {
+							title = "上次 · " + r.Results[2].Value
+						}
+						f.btn("probe-link", title, nil, "link", false, func() { f.openSetting(diagnosticsTab) }).Height(21).Padding(0, 6)
+					}
 				})
 			})
 		})

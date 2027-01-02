@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"myclash/internal/insight"
 )
 
 func TestMain(m *testing.M) {
@@ -158,6 +160,7 @@ func TestCoreIntegration(t *testing.T) {
   - {name: "第二站", type: http, server: 127.0.0.1, port: ` + port(two) + `}
 proxy-groups:
   - {name: "线路", type: select, proxies: ["第一站", "第二站"]}
+  - {name: "备用", type: select, proxies: ["第二站"]}
 rules: ["MATCH,线路"]
 `
 	dir := t.TempDir()
@@ -196,10 +199,10 @@ rules: ["MATCH,线路"]
 	s.Dispatch(Action{Op: "connect"})
 	v := wait(func(v Snapshot) bool { return v.Online() })
 	t.Log("Mihomo", v.Version, v.Groups)
-	probe := func(want string) {
+	checkRoute := func(host, want string) {
 		u, _ := url.Parse("http://127.0.0.1:" + strconv.Itoa(mixed))
 		h := http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}, Timeout: 3 * time.Second}
-		r, e := h.Get("http://192.0.2.1/")
+		r, e := h.Get("http://" + host + "/")
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -209,7 +212,18 @@ rules: ["MATCH,线路"]
 			t.Fatalf("wrong route %d %s", r.StatusCode, b)
 		}
 	}
+	probe := func(want string) { checkRoute("192.0.2.1", want) }
 	probe("one")
+	// Changing a local override revalidates the sanitized subscription and
+	// restarts this local-only session. Test matching and nonmatching hosts.
+	pinned := insight.Overrides{Rules: []insight.Rule{{Domain: "route.invalid", Target: "备用", Suffix: true}}}
+	s.Dispatch(Action{Op: "overrides", Value: v.Active, Overrides: &pinned})
+	wait(func(v Snapshot) bool { return v.Online() && v.CanUndo })
+	checkRoute("a.route.invalid", "two")
+	probe("one")
+	s.Dispatch(Action{Op: "undoOverrides", Value: v.Active})
+	wait(func(v Snapshot) bool { return v.Online() && !v.CanUndo })
+	checkRoute("a.route.invalid", "one")
 	s.Dispatch(Action{Op: "choose", Value: "线路", Text: "第二站"})
 	wait(func(v Snapshot) bool { return len(v.Groups) > 0 && v.Groups[0].Now == "第二站" })
 	probe("two")
